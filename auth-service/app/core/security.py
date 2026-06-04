@@ -7,7 +7,7 @@ from app.schemas.user import User
 from app.db.fake_db import fake_users_db
 from app.schemas.token import TokenData
 from jwt.exceptions import InvalidTokenError
-from typing import Annotated
+from typing import Annotated, Optional
 from fastapi.security import (
     OAuth2PasswordBearer,
 )
@@ -23,7 +23,8 @@ password_hash = PasswordHash.recommended()
 
 PRIVATE_KEY = base64.b64decode(os.getenv("JWT_PRIVATE_KEY")).decode()
 PUBLIC_KEY = base64.b64decode(os.getenv("JWT_PUBLIC_KEY")).decode()
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", 30))
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", 15))
+REFRESH_TOKEN_EXPIRE_DAYS = 7
 ALGORITHM = os.getenv("JWT_ALGORITHM", "RS256")
 DUMMY_HASH = password_hash.hash("dummypassword")
 
@@ -93,3 +94,15 @@ async def get_current_active_user(
     if current_user.disabled:
         raise HTTPException(status_code=400, detail="Inactive user")
     return current_user
+
+
+def refresh_token_decode(token: str) -> Optional[dict]:
+    try:
+        payload = jwt.decode(token, PRIVATE_KEY, algorithms=[ALGORITHM])
+
+        if payload.get("type") != "refresh":
+            return None
+
+        return payload
+    except jwt.PyJWTError:
+        return None
