@@ -1,0 +1,110 @@
+services:
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      - auth-service
+      - booking-service
+    restart: unless-stopped
+
+  auth-service:
+    build:
+      context: ./auth-service
+    env_file:
+      - .env
+    ports:
+      - "8001:8000"
+    environment:
+      - AUTH_DATABASE_URL=postgresql+asyncpg://user:password@postgres_auth:5432/auth_db
+    depends_on:
+      postgres_auth:
+        condition: service_healthy
+    restart: unless-stopped
+
+  booking-service:
+    build:
+      context: ./booking-service
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    environment:
+      - BOOKING_DATABASE_URL=postgresql+asyncpg://user:password@postgres_booking:5432/booking_db
+      - REDIS_URL=redis://redis_broker:6379/1
+      - AUTH_SERVICE_URL=http://auth-service:8000
+    depends_on:
+      postgres_booking:
+        condition: service_healthy
+      redis_broker:
+        condition: service_healthy
+    restart: unless-stopped
+
+  celery_worker:
+    build:
+      context: ./booking-service
+    command: uv run celery -A app.tasks.celery_app worker --loglevel=info
+    environment:
+      - REDIS_URL=redis://redis_broker:6379/1
+      - BOOKING_DATABASE_URL=postgresql+asyncpg://user:password@postgres_booking:5432/booking_db
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM=${SMTP_FROM:-}
+
+    depends_on:
+      redis_broker:
+        condition: service_healthy
+      booking-service:
+        condition: service_started
+    restart: unless-stopped
+
+  postgres_auth:
+    image: postgres:16-alpine
+    container_name: postgres_auth
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: auth_db
+    volumes:
+      - postgres_auth_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d auth_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  postgres_booking:
+    image: postgres:16-alpine
+    container_name: postgres_booking
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: booking_db
+    volumes:
+      - postgres_booking_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d booking_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis_broker:
+    image: redis:7-alpine
+    container_name: redis_broker
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres_auth_data:
+  postgres_booking_data:
+
+

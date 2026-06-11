@@ -1,129 +1,114 @@
 from datetime import timedelta
 from typing import Annotated
 
-
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import (
-    OAuth2PasswordBearer,
-    OAuth2PasswordRequestForm,
-)
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
+from app.db.database import get_db
+from app.models.user import User as UserModel
+from app.schemas.user import RegisterUser, User as UserSchema, UserUpdate
+from app.schemas.token import Token
 from app.core.security import (
     create_access_token,
     password_hash,
+    refresh_token_decode,
+    get_current_active_user,
     ACCESS_TOKEN_EXPIRE_MINUTES,
     REFRESH_TOKEN_EXPIRE_DAYS,
 )
-from app.db.fake_db import fake_users_db
-from app.schemas.user import RegisterUser, User
-from app.schemas.token import Token
-from app.core.security import (
-    authenticate_user,
-    get_current_active_user,
-    refresh_token_decode,
-)
 
-router = APIRouter()
-
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token")
+router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
 @router.post("/token", response_model=Token)
 async def login_for_access_token(
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+    db: AsyncSession = Depends(get_db),
 ):
-    user = authenticate_user(fake_users_db, form_data.username, form_data.password)
-    if not user:
+    result = await db.execute(select(UserModel).where(UserModel.username == form_data.username))
+    user = result.scalar_one_or_none()
+
+    if not user or not password_hash.verify(form_data.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = create_access_token(
-        data={"sub": user.username, "type": "access"},
-        expires_delta=access_token_expires,
+        data={"sub": user.username, "email": user.email, "type": "access"},
+        expires_delta=timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),
     )
-
-    refresh_token_expires = timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     refresh_token = create_access_token(
         data={"sub": user.username, "type": "refresh"},
-        expires_delta=refresh_token_expires,
+        expires_delta=timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS),
     )
-
-    return Token(
-        access_token=access_token, refresh_token=refresh_token, token_type="bearer"
-    )
+    return Token(access_token=access_token, refresh_token=refresh_token, token_type="bearer")
 
 
 @router.post("/refresh", response_model=Token)
-async def refresh_tokens(refresh_token: str):
-    exception_invalid_token = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate refresh token",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-
+async def refresh_tokens(refresh_token: str, db: AsyncSession = Depends(get_db)):
     payload = refresh_token_decode(refresh_token)
-
     if not payload:
-        raise exception_invalid_token
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate refresh token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     username: str = payload.get("sub")
-    if not username or username not in fake_users_db:
+    result = await db.execute(select(UserModel).where(UserModel.username == username))
+    user = result.scalar_one_or_none()
+    if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     new_access_token = create_access_token(
-        data={"sub": username, "type": "access"}, expires_delta=access_token_expires
+        data={"sub": user.username, "email": user.email, "type": "access"},
+        expires_delta=timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),
     )
-
-    new_refresh_token_expires = timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     new_refresh_token = create_access_token(
-        data={"sub": username, "type": "refresh"},
-        expires_delta=new_refresh_token_expires,
+        data={"sub": user.username, "type": "refresh"},
+        expires_delta=timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS),
     )
-
-    return Token(
-        access_token=new_access_token,
-        refresh_token=new_refresh_token,
-        token_type="bearer",
-    )
+    return Token(access_token=new_access_token, refresh_token=new_refresh_token, token_type="bearer")
 
 
-@router.get("/users/me/")
+@router.get("/users/me/", response_model=UserSchema)
 async def read_users_me(
-    current_user: Annotated[User, Depends(get_current_active_user)],
-) -> User:
+    current_user: Annotated[UserModel, Depends(get_current_active_user)],
+):
     return current_user
 
 
-@router.get("/users/me/items/")
-async def read_own_items(
-    current_user: Annotated[User, Depends(get_current_active_user)],
+@router.patch("/users/me/", response_model=UserSchema)
+async def update_users_me(
+    payload: UserUpdate,
+    current_user: Annotated[UserModel, Depends(get_current_active_user)],
+    db: AsyncSession = Depends(get_db),
 ):
-    return [{"item_id": "Foo", "owner": current_user.username}]
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(current_user, field, value)
+    db.add(current_user)
+    await db.commit()
+    await db.refresh(current_user)
+    return current_user
 
 
 @router.post("/register")
-async def register(form_data: Annotated[RegisterUser, Depends()]):
-    if form_data.username in fake_users_db:
-        raise HTTPException(status_code=400, detail="Username already exists")
+async def register(form_data: RegisterUser, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(UserModel).where(UserModel.username == form_data.username))
+    if result.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Пользователь уже существует")
 
-    hashed_password = password_hash.hash(form_data.password)
-
-    fake_users_db[form_data.username] = {
-        "username": form_data.username,
-        "full_name": form_data.full_name,
-        "email": form_data.email,
-        "hashed_password": hashed_password,
-        "disabled": False,
-    }
-
-    return {"message": "User created successfully"}
-
-
-@router.get("/users")
-async def return_db():
-    return fake_users_db
+    new_user = UserModel(
+        username=form_data.username,
+        full_name=form_data.full_name,
+        email=form_data.email,
+        hashed_password=password_hash.hash(form_data.password),
+        disabled=False,
+    )
+    db.add(new_user)
+    await db.commit()
+    return {"message": "Пользователь создан успешно"}
