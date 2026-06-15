@@ -244,7 +244,7 @@ function AuthPage() {
             </Typography>
           </Box>
           <Typography sx={{ mt: 1.5, color: "#8B949E", fontSize: "0.78rem", fontFamily: '"IBM Plex Mono"' }}>
-            workspace resource management
+            управление ресурсами рабочей области
           </Typography>
         </Box>
         <Card>
@@ -1102,7 +1102,7 @@ function AppDashboard() {
 
         {/* Workspaces */}
         <Typography sx={{ px: 2, pt: 1.5, pb: 0.5, fontSize: "0.62rem", color: "#8B949E", fontFamily: '"IBM Plex Mono"', letterSpacing: "0.08em", textTransform: "uppercase" }}>
-          Workspaces
+          Рабочие пространства
         </Typography>
         <Box sx={{ flex: 1, overflow: "auto", px: 1 }}>
           {workspaces.map(ws => (
@@ -1155,7 +1155,7 @@ function AppDashboard() {
             {globalTab === 2 && <span style={{ color: "#E6EDF3" }}>Профиль</span>}
           </Typography>
           <Box sx={{ display: "flex", gap: 1 }}>
-            <TextField size="small" placeholder="Paste workspace ID..." value={manualId}
+            <TextField size="small" placeholder="Вставьте ID рабочей области..." value={manualId}
               onChange={e => setManualId(e.target.value)} onKeyDown={e => e.key === "Enter" && addManual()}
               sx={{ width: 200, "& input": { fontSize: "0.72rem", fontFamily: '"IBM Plex Mono"', py: "5px" } }} />
             <Button size="small" variant="outlined" onClick={addManual}
