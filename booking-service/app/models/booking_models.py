@@ -26,14 +26,20 @@ class ResourceType(str, Enum):
 
 class Workspace(Base):
     __tablename__ = "workspaces"
-
+    
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    name: Mapped[str]  = mapped_column(String(100), nullable=False)
-    invite_code: Mapped[str]  = mapped_column(String(20), unique=True, nullable=False)
-
-    members: Mapped[list["WorkspaceMember"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
-    resources: Mapped[list["Resource"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
-
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    invite_code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(255), nullable=False)  
+    
+    members: Mapped[list["WorkspaceMember"]] = relationship(
+        back_populates="workspace", 
+        cascade="all, delete-orphan"
+    )
+    resources: Mapped[list["Resource"]] = relationship(
+        back_populates="workspace", 
+        cascade="all, delete-orphan"
+    )
 
 class WorkspaceMember(Base):
     __tablename__ = "workspace_members"

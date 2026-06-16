@@ -63,6 +63,71 @@ def _to_view(b: Booking) -> dict:
     }
 
 
+@router.get("/workspaces")
+async def get_my_workspaces(
+    current_user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(Workspace)
+        .join(WorkspaceMember)
+        .where(WorkspaceMember.username == current_user.username)
+        .options(selectinload(Workspace.members))
+    )
+    workspaces = res.scalars().unique().all()
+    
+    return [
+        {
+            "id": str(ws.id),
+            "name": ws.name,
+            "invite_code": ws.invite_code,
+            "members_count": len(ws.members),
+        }
+        for ws in workspaces
+    ]
+
+
+@router.get("/workspaces/{workspace_id}")
+async def get_workspace(
+    workspace_id: UUID,
+    current_user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    check = await db.execute(
+        select(WorkspaceMember).where(
+            and_(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.username == current_user.username,
+            )
+        )
+    )
+    if not check.scalar_one_or_none():
+        raise HTTPException(403, "Вы не участник этого пространства")
+
+    res = await db.execute(
+        select(Workspace)
+        .where(Workspace.id == workspace_id)
+        .options(selectinload(Workspace.members))
+    )
+    workspace = res.scalar_one_or_none()
+    if not workspace:
+        raise HTTPException(404, "Пространство не найдено")
+
+    return {
+        "id": str(workspace.id),
+        "name": workspace.name,
+        "invite_code": workspace.invite_code,
+        "members": [
+            {
+                "username": m.username,
+                "email": m.user_email,
+                "role": m.role
+            }
+            for m in workspace.members
+        ],
+        "members_count": len(workspace.members),
+    }
+
 
 @router.post("/workspaces", status_code=201)
 async def create_workspace(
@@ -71,7 +136,7 @@ async def create_workspace(
     db: AsyncSession = Depends(get_db),
 ):
     invite_code = secrets.token_hex(4).upper()
-    workspace = Workspace(name=payload.name, invite_code=invite_code)
+    workspace = Workspace(name=payload.name, invite_code=invite_code, owner_id=current_user.username)
     db.add(workspace)
     await db.flush()
 
@@ -84,7 +149,11 @@ async def create_workspace(
     db.add(member)
     await db.commit()
     await db.refresh(workspace)
-    return {"id": workspace.id, "name": workspace.name, "invite_code": workspace.invite_code}
+    return {
+        "id": str(workspace.id),
+        "name": workspace.name,
+        "invite_code": workspace.invite_code
+    }
 
 
 @router.post("/workspaces/join")
@@ -119,8 +188,11 @@ async def join_workspace(
     )
     db.add(member)
     await db.commit()
-    return {"status": "joined", "workspace_name": workspace.name, "workspace_id": workspace.id}
-
+    return {
+        "status": "joined",
+        "workspace_name": workspace.name,
+        "workspace_id": str(workspace.id)
+    }
 
 
 @router.post("/workspaces/{workspace_id}/resources", status_code=201)
@@ -146,7 +218,11 @@ async def add_resource(
     db.add(resource)
     await db.commit()
     await db.refresh(resource)
-    return {"id": resource.id, "name": resource.name, "type": resource.type}
+    return {
+        "id": str(resource.id),
+        "name": resource.name,
+        "type": resource.type
+    }
 
 
 @router.get("/workspaces/{workspace_id}/members")
@@ -170,7 +246,14 @@ async def get_members(
         select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id)
     )
     members = res.scalars().all()
-    return [{"username": m.username, "email": m.user_email, "role": m.role} for m in members]
+    return [
+        {
+            "username": m.username,
+            "email": m.user_email,
+            "role": m.role
+        }
+        for m in members
+    ]
 
 
 @router.get("/workspaces/{workspace_id}/status", response_model=list[ResourceStatusResponse])
@@ -199,14 +282,13 @@ async def view_status(
 
     return [
         {
-            "resource_id": r.id,
+            "resource_id": str(r.id),
             "name": r.name,
             "type": r.type,
             "bookings": [_to_view(b) for b in r.bookings],
         }
         for r in resources
     ]
-
 
 
 @router.post("/bookings", status_code=201)
@@ -289,7 +371,7 @@ async def book_slot(
 
         return {
             "status": "booked",
-            "id": booking.id,
+            "id": str(booking.id),
             "title": booking.title,
             "participants": _unpack(booking.participants),
         }
@@ -338,11 +420,11 @@ async def my_bookings(
         ws = ws_q.scalar_one_or_none()
 
         result.append({
-            "id": b.id,
-            "resource_id": b.resource_id,
+            "id": str(b.id),
+            "resource_id": str(b.resource_id),
             "resource_name": b.resource.name,
             "resource_type": b.resource.type,
-            "workspace_id": b.resource.workspace_id,
+            "workspace_id": str(b.resource.workspace_id),
             "workspace_name": ws.name if ws else "—",
             "start_time": b.start_time,
             "end_time": b.end_time,
@@ -353,6 +435,7 @@ async def my_bookings(
 
     result.sort(key=lambda x: x["start_time"], reverse=True)
     return result
+
 
 @router.delete("/workspaces/{workspace_id}/members/{username}", status_code=204)
 async def kick_member(

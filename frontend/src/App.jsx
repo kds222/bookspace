@@ -89,6 +89,8 @@ const api = {
   addResource: (id,d,t) => api.req(BOOK_URL, `/api/v1/workspaces/${id}/resources`,"POST",d,t),
   book: (d, t) => api.req(BOOK_URL, "/api/v1/bookings", "POST", d, t),
   myBookings: t => api.req(BOOK_URL, "/api/v1/bookings/my", "GET", null, t),
+  myWorkspaces: t => api.req(BOOK_URL, "/api/v1/workspaces", "GET", null, t),
+  getWorkspace: (id, t) => api.req(BOOK_URL, `/api/v1/workspaces/${id}`, "GET", null, t), 
   kickMember: (wsId, username, t) => api.req(BOOK_URL, `/api/v1/workspaces/${wsId}/members/${username}`, "DELETE", null, t),
 };
 
@@ -161,6 +163,7 @@ function AuthProvider({ children }) {
   }, [tryRefresh]);
 
   useEffect(() => { if (token) loadUser(token); else setLoading(false); }, [token, loadUser]);
+
 
   useEffect(() => {
     if (!token) return;
@@ -1018,38 +1021,90 @@ function WorkspacePanel({ workspace }) {
 }
 
 function AppDashboard() {
-  const { user, logout } = useAuth();
+  const { user, logout, token, loading } = useAuth(); 
   const notify = useSnack();
-  const [workspaces, setWorkspaces] = useState(() => { try { return JSON.parse(localStorage.getItem("workspaces") || "[]"); } catch { return []; } });
-  const [activeWs,   setActiveWs]   = useState(null);
-  const [globalTab,  setGlobalTab]  = useState(0);
+
+  const [workspaces, setWorkspaces] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("workspaces") || "[]");
+    } catch {
+      return [];
+    }
+  });
+
+  const [activeWs, setActiveWs] = useState(null);
+  const [globalTab, setGlobalTab] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
-  const [joinOpen,   setJoinOpen]   = useState(false);
-  const [manualId,   setManualId]   = useState("");
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [manualId, setManualId] = useState("");
 
   useEffect(() => {
     localStorage.setItem("workspaces", JSON.stringify(workspaces));
   }, [workspaces]);
 
   useEffect(() => {
-    if (workspaces.length > 0 && !activeWs) setActiveWs(workspaces[0]);
-  }, []);
+    if (!token) return;
 
-  const onCreated = ws => { const u = [...workspaces, ws]; setWorkspaces(u); setActiveWs(ws); };
-  const onJoined  = res => {
-    const ws = { id: res.workspace_id, name: res.workspace_name, invite_code: "—" };
+    api.myWorkspaces(token)
+      .then(setWorkspaces)
+      .catch(err => {
+        console.error("Error loading workspaces:", err);
+        notify("Ошибка загрузки рабочих пространств", "error");
+      });
+  }, [token]);
+
+  useEffect(() => {
+    if (workspaces.length > 0 && !activeWs) {
+      setActiveWs(workspaces[0]);
+    }
+  }, [workspaces, activeWs]);
+
+  const onCreated = ws => {
     const u = [...workspaces, ws];
-    setWorkspaces(u); setActiveWs(ws); setGlobalTab(0);
+    setWorkspaces(u);
+    setActiveWs(ws);
   };
+
+  const onJoined = res => {
+    const ws = {
+      id: res.workspace_id,
+      name: res.workspace_name,
+      invite_code: "—"
+    };
+    const u = [...workspaces, ws];
+    setWorkspaces(u);
+    setActiveWs(ws);
+    setGlobalTab(0);
+  };
+
   const addManual = () => {
     if (!manualId.trim()) return;
-    const ws = { id: manualId.trim(), name: `WS ${manualId.slice(0, 8)}`, invite_code: "—" };
-    const u = [...workspaces, ws]; setWorkspaces(u); setActiveWs(ws); setManualId("");
+    const ws = {
+      id: manualId.trim(),
+      name: `WS ${manualId.slice(0, 8)}`,
+      invite_code: "—"
+    };
+    const u = [...workspaces, ws];
+    setWorkspaces(u);
+    setActiveWs(ws);
+    setManualId("");
   };
+
   const removeWs = id => {
-    const u = workspaces.filter(w => w.id !== id); setWorkspaces(u);
-    if (activeWs?.id === id) setActiveWs(u[0] || null);
+    const u = workspaces.filter(w => w.id !== id);
+    setWorkspaces(u);
+    if (activeWs?.id === id) {
+      setActiveWs(u[0] || null);
+    }
   };
+
+  if (loading) {
+    return <div>Загрузка...</div>; 
+  }
+
+  if (!token || !user) {
+    return <div>Нет доступа. Пожалуйста, войдите в систему.</div>;
+  }
 
   return (
     <Box sx={{ display: "flex", minHeight: "100vh", background: "#0D1117" }}>
@@ -1146,25 +1201,6 @@ function AppDashboard() {
 
       {/* Main content */}
       <Box sx={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-        {/* Topbar */}
-        <Box sx={{ px: 3, py: 1.25, borderBottom: "1px solid #30363D", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <Typography sx={{ fontSize: "0.85rem", fontFamily: '"IBM Plex Sans"', color: "#8B949E" }}>
-            {globalTab === 0 && activeWs && <><span>workspace / </span><span style={{ color: "#E6EDF3" }}>{activeWs.name}</span></>}
-            {globalTab === 0 && !activeWs && "Выберите workspace"}
-            {globalTab === 1 && <span style={{ color: "#E6EDF3" }}>Мои брони</span>}
-            {globalTab === 2 && <span style={{ color: "#E6EDF3" }}>Профиль</span>}
-          </Typography>
-          <Box sx={{ display: "flex", gap: 1 }}>
-            <TextField size="small" placeholder="Вставьте ID рабочей области..." value={manualId}
-              onChange={e => setManualId(e.target.value)} onKeyDown={e => e.key === "Enter" && addManual()}
-              sx={{ width: 200, "& input": { fontSize: "0.72rem", fontFamily: '"IBM Plex Mono"', py: "5px" } }} />
-            <Button size="small" variant="outlined" onClick={addManual}
-              sx={{ borderColor: "#30363D", color: "#8B949E", fontSize: "0.7rem", "&:hover": { borderColor: "#00BCD4", color: "#00BCD4" } }}>
-              + ID
-            </Button>
-          </Box>
-        </Box>
-
         {/* Content */}
         <Box sx={{ flex: 1, overflow: "auto", p: 3 }}>
           {globalTab === 0 && (
