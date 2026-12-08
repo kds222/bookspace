@@ -2,6 +2,7 @@
 name = "booking-service"
 version = "0.1.0"
 description = "Microservice for booking with Redis Locks and Celery"
+requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.110.0",
     "uvicorn>=0.28.0",
@@ -17,3 +18,7 @@ dependencies = [
     "pytest-cov>=5.0",
 
 ]
+[tool.pytest.ini_options]
+pythonpath = ["."]
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"

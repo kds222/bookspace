@@ -1,15 +1,15 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, model_validator, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from app.models.booking_models import ResourceType
 
 
 def _ensure_tz(dt: datetime) -> datetime:
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 class WorkspaceCreate(BaseModel):
@@ -47,6 +47,7 @@ class BookingCreate(BaseModel):
 
 
 class BookingUserView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: UUID
     start_time: datetime
     end_time: datetime
@@ -54,9 +55,6 @@ class BookingUserView(BaseModel):
     user_email: str
     title: str | None = None
     participants: list[str] | None = None
-
-    class Config:
-        from_attributes = True
 
 
 class ResourceStatusResponse(BaseModel):
