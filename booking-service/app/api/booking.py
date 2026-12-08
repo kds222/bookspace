@@ -5,18 +5,27 @@ from uuid import UUID
 
 import redis
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
 from sqlalchemy.orm import selectinload
 
-from app.db.database import get_db
 from app.core.security import get_current_user
+from app.db.database import get_db
 from app.models.booking_models import (
-    Workspace, WorkspaceMember, Resource, Booking, UserRole, ResourceType,
+    Booking,
+    Resource,
+    ResourceType,
+    UserRole,
+    Workspace,
+    WorkspaceMember,
 )
 from app.schemas.booking_schemas import (
-    WorkspaceCreate, WorkspaceJoin, ResourceCreate, BookingCreate,
-    ResourceStatusResponse, MyBookingResponse,
+    BookingCreate,
+    MyBookingResponse,
+    ResourceCreate,
+    ResourceStatusResponse,
+    WorkspaceCreate,
+    WorkspaceJoin,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["Booking System"])
@@ -35,7 +44,6 @@ def get_redis_pool() -> redis.ConnectionPool:
 
 def get_redis(pool: redis.ConnectionPool = Depends(get_redis_pool)) -> redis.Redis:
     return redis.Redis(connection_pool=pool)
-
 
 
 def _pack(lst: list[str] | None) -> str | None:
@@ -75,7 +83,7 @@ async def get_my_workspaces(
         .options(selectinload(Workspace.members))
     )
     workspaces = res.scalars().unique().all()
-    
+
     return [
         {
             "id": str(ws.id),
@@ -118,11 +126,7 @@ async def get_workspace(
         "name": workspace.name,
         "invite_code": workspace.invite_code,
         "members": [
-            {
-                "username": m.username,
-                "email": m.user_email,
-                "role": m.role
-            }
+            {"username": m.username, "email": m.user_email, "role": m.role}
             for m in workspace.members
         ],
         "members_count": len(workspace.members),
@@ -136,7 +140,9 @@ async def create_workspace(
     db: AsyncSession = Depends(get_db),
 ):
     invite_code = secrets.token_hex(4).upper()
-    workspace = Workspace(name=payload.name, invite_code=invite_code, owner_id=current_user.username)
+    workspace = Workspace(
+        name=payload.name, invite_code=invite_code, owner_id=current_user.username
+    )
     db.add(workspace)
     await db.flush()
 
@@ -152,7 +158,7 @@ async def create_workspace(
     return {
         "id": str(workspace.id),
         "name": workspace.name,
-        "invite_code": workspace.invite_code
+        "invite_code": workspace.invite_code,
     }
 
 
@@ -191,7 +197,7 @@ async def join_workspace(
     return {
         "status": "joined",
         "workspace_name": workspace.name,
-        "workspace_id": str(workspace.id)
+        "workspace_id": str(workspace.id),
     }
 
 
@@ -218,11 +224,7 @@ async def add_resource(
     db.add(resource)
     await db.commit()
     await db.refresh(resource)
-    return {
-        "id": str(resource.id),
-        "name": resource.name,
-        "type": resource.type
-    }
+    return {"id": str(resource.id), "name": resource.name, "type": resource.type}
 
 
 @router.get("/workspaces/{workspace_id}/members")
@@ -247,16 +249,13 @@ async def get_members(
     )
     members = res.scalars().all()
     return [
-        {
-            "username": m.username,
-            "email": m.user_email,
-            "role": m.role
-        }
-        for m in members
+        {"username": m.username, "email": m.user_email, "role": m.role} for m in members
     ]
 
 
-@router.get("/workspaces/{workspace_id}/status", response_model=list[ResourceStatusResponse])
+@router.get(
+    "/workspaces/{workspace_id}/status", response_model=list[ResourceStatusResponse]
+)
 async def view_status(
     workspace_id: UUID,
     current_user=Depends(get_current_user),
@@ -298,7 +297,9 @@ async def book_slot(
     db: AsyncSession = Depends(get_db),
     redis_client: redis.Redis = Depends(get_redis),
 ):
-    res_query = await db.execute(select(Resource).where(Resource.id == payload.resource_id))
+    res_query = await db.execute(
+        select(Resource).where(Resource.id == payload.resource_id)
+    )
     resource = res_query.scalar_one_or_none()
     if not resource:
         raise HTTPException(404, "Ресурс не найден")
@@ -359,6 +360,7 @@ async def book_slot(
         recipients = list(emails_q.scalars().all())
 
         from app.tasks import send_booking_notification_task
+
         slot = f"{payload.start_time} — {payload.end_time}"
         if payload.title:
             slot = f"{slot} ({payload.title})"
@@ -409,7 +411,9 @@ async def my_bookings(
     result = []
     seen = set()
 
-    for b, is_org in [(b, True) for b in organizer_bookings] + [(b, False) for b in participant_bookings]:
+    for b, is_org in [(b, True) for b in organizer_bookings] + [
+        (b, False) for b in participant_bookings
+    ]:
         if b.id in seen:
             continue
         seen.add(b.id)
@@ -419,19 +423,21 @@ async def my_bookings(
         )
         ws = ws_q.scalar_one_or_none()
 
-        result.append({
-            "id": str(b.id),
-            "resource_id": str(b.resource_id),
-            "resource_name": b.resource.name,
-            "resource_type": b.resource.type,
-            "workspace_id": str(b.resource.workspace_id),
-            "workspace_name": ws.name if ws else "—",
-            "start_time": b.start_time,
-            "end_time": b.end_time,
-            "title": b.title,
-            "participants": _unpack(b.participants),
-            "is_organizer": is_org,
-        })
+        result.append(
+            {
+                "id": str(b.id),
+                "resource_id": str(b.resource_id),
+                "resource_name": b.resource.name,
+                "resource_type": b.resource.type,
+                "workspace_id": str(b.resource.workspace_id),
+                "workspace_name": ws.name if ws else "—",
+                "start_time": b.start_time,
+                "end_time": b.end_time,
+                "title": b.title,
+                "participants": _unpack(b.participants),
+                "is_organizer": is_org,
+            }
+        )
 
     result.sort(key=lambda x: x["start_time"], reverse=True)
     return result
@@ -446,8 +452,10 @@ async def kick_member(
 ):
     caller = await db.execute(
         select(WorkspaceMember).where(
-            and_(WorkspaceMember.workspace_id == workspace_id,
-                 WorkspaceMember.username == current_user.username)
+            and_(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.username == current_user.username,
+            )
         )
     )
     caller_mem = caller.scalar_one_or_none()
@@ -456,8 +464,10 @@ async def kick_member(
 
     target = await db.execute(
         select(WorkspaceMember).where(
-            and_(WorkspaceMember.workspace_id == workspace_id,
-                 WorkspaceMember.username == username)
+            and_(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.username == username,
+            )
         )
     )
     target_mem = target.scalar_one_or_none()

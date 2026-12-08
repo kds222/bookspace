@@ -1,4 +1,4 @@
-from sqlalchemy import String, Boolean, Text
+from sqlalchemy import Boolean, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -17,4 +17,4 @@ class User(Base):
 
     department: Mapped[str | None] = mapped_column(String(100), nullable=True)
     position: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    interests: Mapped[str | None] = mapped_column(Text, nullable=True)  
+    interests: Mapped[str | None] = mapped_column(Text, nullable=True)

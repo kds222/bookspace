@@ -5,14 +5,13 @@ from fastapi import FastAPI
 from app.api.auth import router as auth_router
 from app.api.jwks import router as jwks_router
 from app.db.database import engine
-
-from app.models.user import Base 
+from app.models.user import Base
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all) 
+        await conn.run_sync(Base.metadata.create_all)
     yield
     await engine.dispose()
 

@@ -1,7 +1,7 @@
 [project]
 name = "booking-service"
 version = "0.1.0"
-description = "Microservice for space booking with Redis Locks and Celery"
+description = "Microservice for booking with Redis Locks and Celery"
 dependencies = [
     "fastapi>=0.110.0",
     "uvicorn>=0.28.0",

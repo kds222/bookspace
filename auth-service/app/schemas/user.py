@@ -1,5 +1,6 @@
 import re
-from pydantic import BaseModel, field_validator, EmailStr
+
+from pydantic import BaseModel, field_validator
 
 
 class User(BaseModel):

@@ -47,7 +47,7 @@
 
 ```bash
 git clone <repo-url>
-cd diploma
+cd bookspace
 ```
 
 ### 2. Сгенерировать RSA ключи
@@ -148,7 +148,7 @@ docker compose --env-file .env up --build
 ## Структура проекта
 
 ```
-diploma/
+bookspace/
 ├── docker-compose.yml
 ├── .env.example
 ├── frontend/

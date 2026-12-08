@@ -3,21 +3,22 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.database import get_db
-from app.models.user import User as UserModel
-from app.schemas.user import RegisterUser, User as UserSchema, UserUpdate
-from app.schemas.token import Token
 from app.core.security import (
-    create_access_token,
-    password_hash,
-    refresh_token_decode,
-    get_current_active_user,
     ACCESS_TOKEN_EXPIRE_MINUTES,
     REFRESH_TOKEN_EXPIRE_DAYS,
+    create_access_token,
+    get_current_active_user,
+    password_hash,
+    refresh_token_decode,
 )
+from app.db.database import get_db
+from app.models.user import User as UserModel
+from app.schemas.token import Token
+from app.schemas.user import RegisterUser, UserUpdate
+from app.schemas.user import User as UserSchema
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -27,7 +28,9 @@ async def login_for_access_token(
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(UserModel).where(UserModel.username == form_data.username))
+    result = await db.execute(
+        select(UserModel).where(UserModel.username == form_data.username)
+    )
     user = result.scalar_one_or_none()
 
     if not user or not password_hash.verify(form_data.password, user.hashed_password):
@@ -45,7 +48,9 @@ async def login_for_access_token(
         data={"sub": user.username, "type": "refresh"},
         expires_delta=timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS),
     )
-    return Token(access_token=access_token, refresh_token=refresh_token, token_type="bearer")
+    return Token(
+        access_token=access_token, refresh_token=refresh_token, token_type="bearer"
+    )
 
 
 @router.post("/refresh", response_model=Token)
@@ -72,7 +77,11 @@ async def refresh_tokens(refresh_token: str, db: AsyncSession = Depends(get_db))
         data={"sub": user.username, "type": "refresh"},
         expires_delta=timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS),
     )
-    return Token(access_token=new_access_token, refresh_token=new_refresh_token, token_type="bearer")
+    return Token(
+        access_token=new_access_token,
+        refresh_token=new_refresh_token,
+        token_type="bearer",
+    )
 
 
 @router.get("/users/me/", response_model=UserSchema)
@@ -98,7 +107,9 @@ async def update_users_me(
 
 @router.post("/register")
 async def register(form_data: RegisterUser, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(UserModel).where(UserModel.username == form_data.username))
+    result = await db.execute(
+        select(UserModel).where(UserModel.username == form_data.username)
+    )
     if result.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Пользователь уже существует")
 
