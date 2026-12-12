@@ -2,7 +2,6 @@ import asyncio
 import os
 from types import SimpleNamespace
 from unittest.mock import Mock
-from uuid import uuid4
 
 import pytest
 import pytest_asyncio
