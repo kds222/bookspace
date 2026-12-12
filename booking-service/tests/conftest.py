@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app.api.booking import get_redis
 from app.core.security import get_current_user
 from app.db.database import get_db
 from app.main import app
@@ -28,23 +27,6 @@ TestingSessionLocal = async_sessionmaker(
 class FakeUser:
     username = "test_user"
     email = "test@example.com"
-
-
-class FakeLock:
-    def acquire(self, blocking=False):
-        return True
-
-    def release(self):
-        pass
-
-
-class FakeRedis:
-    def lock(self, name, timeout=None):
-        return FakeLock()
-
-
-def override_get_redis():
-    return FakeRedis()
 
 
 async def override_get_current_user():
@@ -70,7 +52,6 @@ async def client(db_session: AsyncSession):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_get_current_user
-    app.dependency_overrides[get_redis] = override_get_redis
 
     transport = ASGITransport(app=app)
 

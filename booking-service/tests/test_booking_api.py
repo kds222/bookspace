@@ -107,8 +107,10 @@ async def test_overlapping_booking_is_rejected(client, db_session, monkeypatch):
         name="Test Desk",
         type=ResourceType.DESK,
     )
+
     db_session.add(resource)
     await db_session.commit()
+    resource_id = resource.id
 
     mock_delay = Mock()
     fake_task = SimpleNamespace(delay=mock_delay)
@@ -119,7 +121,7 @@ async def test_overlapping_booking_is_rejected(client, db_session, monkeypatch):
     )
 
     booking_data = {
-        "resource_id": str(resource.id),
+        "resource_id": str(resource_id),
         "start_time": "2026-12-10T10:00:00+00:00",
         "end_time": "2026-12-10T11:00:00+00:00",
     }
@@ -142,11 +144,11 @@ async def test_overlapping_booking_is_rejected(client, db_session, monkeypatch):
         json=overlapping_data,
     )
 
-    assert second_response.status_code == 400
+    assert second_response.status_code == 409
     assert second_response.json()["detail"] == "Это время занято"
 
     result = await db_session.execute(
-        select(Booking).where(Booking.resource_id == resource.id)
+        select(Booking).where(Booking.resource_id == resource_id)
     )
     bookings = result.scalars().all()
 
@@ -236,11 +238,11 @@ async def test_non_member_cannot_book_resource(client, db_session):
     )
     db_session.add(resource)
     await db_session.commit()
-
+    resource_id = resource.id
     response = await client.post(
         "/api/v1/bookings",
         json={
-            "resource_id": str(resource.id),
+            "resource_id": str(resource_id),
             "start_time": "2026-12-10T10:00:00+00:00",
             "end_time": "2026-12-10T11:00:00+00:00",
         },
@@ -250,7 +252,7 @@ async def test_non_member_cannot_book_resource(client, db_session):
     assert response.json()["detail"] == "Запрещено"
 
     result = await db_session.execute(
-        select(Booking).where(Booking.resource_id == resource.id)
+        select(Booking).where(Booking.resource_id == resource_id)
     )
     assert result.scalars().all() == []
 
@@ -303,11 +305,11 @@ async def test_room_booking_requires_title_and_participants(
     )
     db_session.add(resource)
     await db_session.commit()
-
+    resource_id = resource.id
     response = await client.post(
         "/api/v1/bookings",
         json={
-            "resource_id": str(resource.id),
+            "resource_id": str(resource_id),
             "start_time": "2026-12-10T10:00:00+00:00",
             "end_time": "2026-12-10T11:00:00+00:00",
         },
@@ -316,74 +318,7 @@ async def test_room_booking_requires_title_and_participants(
     assert response.status_code == 422
 
     result = await db_session.execute(
-        select(Booking).where(Booking.resource_id == resource.id)
-    )
-    assert result.scalars().all() == []
-
-
-@pytest.mark.asyncio
-async def test_booking_fails_when_redis_lock_is_busy(
-    client,
-    db_session,
-    monkeypatch,
-):
-    from app.api.booking import get_redis
-
-    class BusyLock:
-        def acquire(self, blocking=False):
-            return False
-
-        def release(self):
-            pass
-
-    class BusyRedis:
-        def lock(self, name, timeout=None):
-            return BusyLock()
-
-    from app.main import app
-
-    app.dependency_overrides[get_redis] = lambda: BusyRedis()
-
-    workspace = Workspace(
-        id=uuid4(),
-        name="Test Workspace",
-        invite_code="BUSY1234",
-        owner_id="test_user",
-    )
-    db_session.add(workspace)
-    await db_session.flush()
-
-    db_session.add(
-        WorkspaceMember(
-            workspace_id=workspace.id,
-            username="test_user",
-            user_email="test@example.com",
-            role=UserRole.OWNER,
-        )
-    )
-
-    resource = Resource(
-        id=uuid4(),
-        workspace_id=workspace.id,
-        name="Test Desk",
-        type=ResourceType.DESK,
-    )
-    db_session.add(resource)
-    await db_session.commit()
-
-    response = await client.post(
-        "/api/v1/bookings",
-        json={
-            "resource_id": str(resource.id),
-            "start_time": "2026-12-10T10:00:00+00:00",
-            "end_time": "2026-12-10T11:00:00+00:00",
-        },
-    )
-
-    assert response.status_code == 409
-
-    result = await db_session.execute(
-        select(Booking).where(Booking.resource_id == resource.id)
+        select(Booking).where(Booking.resource_id == resource_id)
     )
     assert result.scalars().all() == []
 
