@@ -1,9 +1,10 @@
 import re
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class User(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     username: str
     email: str | None = None
     full_name: str | None = None
@@ -11,9 +12,6 @@ class User(BaseModel):
     department: str | None = None
     position: str | None = None
     interests: str | None = None
-
-    class Config:
-        from_attributes = True
 
 
 class UserInDB(User):

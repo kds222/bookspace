@@ -1,7 +1,7 @@
 import base64
 import os
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Optional
+from typing import Annotated, Any
 
 import jwt
 from dotenv import load_dotenv
@@ -14,13 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_db
 from app.models.user import User as UserModel
-from app.schemas.user import User as UserSchema
 
 load_dotenv()
 password_hash = PasswordHash.recommended()
 
-PRIVATE_KEY = base64.b64decode(os.getenv("JWT_PRIVATE_KEY")).decode()
-PUBLIC_KEY = base64.b64decode(os.getenv("JWT_PUBLIC_KEY")).decode()
+PRIVATE_KEY = base64.b64decode(os.environ["JWT_PRIVATE_KEY"]).decode()
+PUBLIC_KEY = base64.b64decode(os.environ["JWT_PUBLIC_KEY"]).decode()
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))
 REFRESH_TOKEN_EXPIRE_DAYS = 7
 ALGORITHM = os.getenv("JWT_ALGORITHM", "RS256")
@@ -51,8 +50,9 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None):
 
 
 async def get_current_user(
-    token: Annotated[str, Depends(oauth2_scheme)], db: AsyncSession = Depends(get_db)
-):
+    token: Annotated[str, Depends(oauth2_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> UserModel:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -60,7 +60,14 @@ async def get_current_user(
     )
     try:
         payload = jwt.decode(token, PUBLIC_KEY, algorithms=[ALGORITHM])
+
         username = payload.get("sub")
+
+        if payload.get("type") != "access":
+            raise credentials_exception
+
+        if not isinstance(username, str) or not username:
+            raise credentials_exception
         if username is None:
             raise credentials_exception
     except InvalidTokenError:
@@ -74,14 +81,14 @@ async def get_current_user(
 
 
 async def get_current_active_user(
-    current_user: Annotated[UserSchema, Depends(get_current_user)],
-):
+    current_user: Annotated[UserModel, Depends(get_current_user)],
+) -> UserModel:
     if current_user.disabled:
         raise HTTPException(status_code=400, detail="Inactive user")
     return current_user
 
 
-def refresh_token_decode(token: str) -> Optional[dict]:
+def refresh_token_decode(token: str) -> dict[str, Any] | None:
     try:
         payload = jwt.decode(token, PUBLIC_KEY, algorithms=[ALGORITHM])
 
