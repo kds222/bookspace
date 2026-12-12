@@ -1,6 +1,5 @@
 import os
 import smtplib
-import time
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
@@ -9,11 +8,11 @@ from celery import Celery
 CELERY_BROKER_URL = os.getenv("REDIS_URL", "redis://redis_broker:6379/1")
 celery_app = Celery("booking_tasks", broker=CELERY_BROKER_URL)
 
-SMTP_HOST = os.getenv("SMTP_HOST",     "smtp.gmail.com")
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
-SMTP_USER = os.getenv("SMTP_USER",     "") 
+SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
-SMTP_FROM = os.getenv("SMTP_FROM",     SMTP_USER)
+SMTP_FROM = os.getenv("SMTP_FROM", SMTP_USER)
 
 
 def _send_email(to: str, subject: str, html: str) -> None:
@@ -76,11 +75,13 @@ def send_booking_notification_task(
                 _send_email(email, subject, html)
                 print(f"[EMAIL ✓] → {email}")
                 sent += 1
-            except Exception as e:
+            except (smtplib.SMTPException, OSError) as e:
                 print(f"[EMAIL ✗] → {email}: {e}")
                 failed += 1
         else:
-            print(f"[EMAIL LOG] → {email}: {creator_username} забронировал {resource_name} на {time_slot}")
+            print(
+                f"[EMAIL LOG] → {email}: {creator_username} забронировал {resource_name} на {time_slot}"
+            )
             sent += 1
 
     return f"sent={sent} failed={failed}"

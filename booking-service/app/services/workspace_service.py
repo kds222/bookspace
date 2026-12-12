@@ -2,11 +2,17 @@ import secrets
 from collections.abc import Sequence
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy import and_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+)
 from app.models.booking_models import (
     Resource,
     ResourceType,
@@ -42,8 +48,9 @@ async def get_workspace_details_service(
             )
         )
     )
+
     if not check.scalar_one_or_none():
-        raise HTTPException(403, "Вы не участник этого пространства")
+        raise ForbiddenError("Вы не участник этого пространства")
 
     res = await db.execute(
         select(Workspace)
@@ -53,7 +60,7 @@ async def get_workspace_details_service(
     workspace = res.scalar_one_or_none()
 
     if not workspace:
-        raise HTTPException(404, "Пространство не найдено")
+        raise NotFoundError("Пространство не найдено")
 
     return workspace
 
@@ -63,33 +70,40 @@ async def create_workspace_service(
     name: str,
     username: str,
     email: str,
-) -> dict:
-    invite_code = secrets.token_hex(4).upper()
-
+) -> Workspace:
     workspace = Workspace(
         name=name,
-        invite_code=invite_code,
+        invite_code=secrets.token_hex(8).upper(),
         owner_id=username,
     )
-    db.add(workspace)
-    await db.flush()
 
-    member = WorkspaceMember(
-        workspace_id=workspace.id,
-        username=username,
-        user_email=email,
-        role=UserRole.OWNER,
-    )
-    db.add(member)
+    try:
+        db.add(workspace)
+        await db.flush()
 
-    await db.commit()
-    await db.refresh(workspace)
+        member = WorkspaceMember(
+            workspace_id=workspace.id,
+            username=username,
+            user_email=email,
+            role=UserRole.OWNER,
+        )
 
-    return {
-        "id": str(workspace.id),
-        "name": workspace.name,
-        "invite_code": workspace.invite_code,
-    }
+        db.add(member)
+
+        await db.commit()
+        await db.refresh(workspace)
+
+        return workspace
+
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ConflictError(
+            "Не удалось создать пространство из-за конфликта данных"
+        ) from exc
+
+    except Exception:
+        await db.rollback()
+        raise
 
 
 async def join_workspace_service(
@@ -104,7 +118,7 @@ async def join_workspace_service(
     workspace = res.scalar_one_or_none()
 
     if not workspace:
-        raise HTTPException(404, "Недействительный код")
+        raise NotFoundError("Недействительный код")
 
     check = await db.execute(
         select(WorkspaceMember).where(
@@ -114,8 +128,9 @@ async def join_workspace_service(
             )
         )
     )
+
     if check.scalar_one_or_none():
-        raise HTTPException(400, "Вы уже участвуете в этом пространстве")
+        raise ConflictError("Вы уже участвуете в этом пространстве")
 
     member = WorkspaceMember(
         workspace_id=workspace.id,
@@ -123,8 +138,18 @@ async def join_workspace_service(
         user_email=email,
         role=UserRole.EMPLOYEE,
     )
-    db.add(member)
-    await db.commit()
+
+    try:
+        db.add(member)
+        await db.commit()
+
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ConflictError("Вы уже участвуете в этом пространстве") from exc
+
+    except Exception:
+        await db.rollback()
+        raise
 
     return workspace
 
@@ -144,21 +169,32 @@ async def add_resource_service(
             )
         )
     )
+
     mem = res.scalar_one_or_none()
 
     if not mem or mem.role not in (UserRole.OWNER, UserRole.ADMIN):
-        raise HTTPException(403, "Доступ запрещен")
+        raise ForbiddenError("Доступ запрещен")
 
     resource = Resource(
         workspace_id=workspace_id,
         name=name,
         type=resource_type,
     )
-    db.add(resource)
-    await db.commit()
-    await db.refresh(resource)
 
-    return resource
+    try:
+        db.add(resource)
+        await db.commit()
+        await db.refresh(resource)
+
+        return resource
+
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ConflictError("Не удалось создать ресурс из-за конфликта данных") from exc
+
+    except Exception:
+        await db.rollback()
+        raise
 
 
 async def get_workspace_members_service(
@@ -174,15 +210,15 @@ async def get_workspace_members_service(
             )
         )
     )
+
     if not check.scalar_one_or_none():
-        raise HTTPException(403, "Вы не участник этого пространства")
+        raise ForbiddenError("Вы не участник этого пространства")
 
     res = await db.execute(
         select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id)
     )
-    members = res.scalars().all()
 
-    return members
+    return res.scalars().all()
 
 
 async def get_workspace_status_service(
@@ -198,14 +234,16 @@ async def get_workspace_status_service(
             )
         )
     )
+
     if not check.scalar_one_or_none():
-        raise HTTPException(403, "Вы не участник этого пространства")
+        raise ForbiddenError("Вы не участник этого пространства")
 
     res = await db.execute(
         select(Resource)
         .where(Resource.workspace_id == workspace_id)
         .options(selectinload(Resource.bookings))
     )
+
     return res.scalars().all()
 
 
@@ -223,10 +261,11 @@ async def kick_member_service(
             )
         )
     )
+
     caller_mem = caller.scalar_one_or_none()
 
     if not caller_mem or caller_mem.role not in (UserRole.OWNER, UserRole.ADMIN):
-        raise HTTPException(403, "Доступ запрещен")
+        raise ForbiddenError("Доступ запрещен")
 
     target = await db.execute(
         select(WorkspaceMember).where(
@@ -236,16 +275,22 @@ async def kick_member_service(
             )
         )
     )
+
     target_mem = target.scalar_one_or_none()
 
     if not target_mem:
-        raise HTTPException(404, "Пользователь не найден")
+        raise NotFoundError("Пользователь не найден")
 
     if target_mem.role == UserRole.OWNER:
-        raise HTTPException(403, "Нельзя удалить владельца пространства")
+        raise ForbiddenError("Нельзя удалить владельца пространства")
 
     if username == current_username:
-        raise HTTPException(400, "Нельзя удалить себя")
+        raise BadRequestError("Нельзя удалить себя")
 
-    await db.delete(target_mem)
-    await db.commit()
+    try:
+        await db.delete(target_mem)
+        await db.commit()
+
+    except Exception:
+        await db.rollback()
+        raise

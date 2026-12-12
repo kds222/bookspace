@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models.booking_models import ResourceType
+from app.models.booking_models import ResourceType, UserRole
 
 
 def _ensure_tz(dt: datetime) -> datetime:
@@ -76,3 +77,55 @@ class MyBookingResponse(BaseModel):
     title: str | None = None
     participants: list[str] | None = None
     is_organizer: bool
+
+
+class BookingCreatedResponse(BaseModel):
+    status: Literal["booked"]
+    id: UUID
+    title: str | None
+    participants: list[str] | None
+
+
+class WorkspaceListItem(BaseModel):
+    id: UUID
+    name: str
+    invite_code: str
+    members_count: int
+
+
+class WorkspaceMemberResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    username: str
+    email: str = Field(validation_alias="user_email")
+    role: UserRole
+
+
+class WorkspaceDetailsResponse(BaseModel):
+    id: UUID
+    name: str
+    invite_code: str
+    members: list[WorkspaceMemberResponse]
+    members_count: int
+
+
+class WorkspaceCreatedResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    invite_code: str
+
+
+class WorkspaceJoinedResponse(BaseModel):
+    status: Literal["joined"]
+    workspace_name: str
+    workspace_id: UUID
+
+
+class ResourceResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    type: ResourceType

@@ -71,7 +71,7 @@ services:
     volumes:
       - postgres_auth_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U user -d auth_db"]
+      test: [ "CMD-SHELL", "pg_isready -U user -d auth_db" ]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -87,7 +87,7 @@ services:
     volumes:
       - postgres_booking_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U user -d booking_db"]
+      test: [ "CMD-SHELL", "pg_isready -U user -d booking_db" ]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -97,7 +97,7 @@ services:
     image: redis:7-alpine
     container_name: redis_broker
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -106,5 +106,4 @@ services:
 volumes:
   postgres_auth_data:
   postgres_booking_data:
-
 
